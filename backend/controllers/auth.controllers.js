@@ -1,6 +1,6 @@
 import User from '../models/user.model.js';
 import bcrypt from 'bcryptjs';
-import sendEmail from '../utils/sendEmail.js';
+import sendEmail from '../utilities/sendEmail.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 
@@ -9,98 +9,139 @@ import crypto from 'crypto';
 
 // Register
 
-export const registerUser = async (req, res) =>{
-     try{
+export const registerUser = async (req, res) => {
+    try {
+        const { name, email, password, role, phone, address } = req.body;
+        const userExists = await User.findOne({ email });
 
-        const {name, email, password, role, phone, address} = req.body;
-        const userExists = await User.findOne({email});
-
-        if(userExists){
-            return res.status(400).json({message: "User already exists"});
+        if (userExists) {
+            return res.status(400).json({ message: 'User already exists' });
         }
-    
-        const hashedPassword = await bcrypt.hash(password, 10);
-        user.password = hashedPassword;
-        const varificationToken = Math.floor(100000 + Math.random() * 900000).toString();
-        user.verificationToken = varificationToken; 
 
-            const user = await User.create({
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const verificationToken = Math.floor(100000 + Math.random() * 900000).toString();
+        const user = await User.create({
             name,
             email,
-            password : hashedPassword,
+            password: hashedPassword,
             role,
             phone,
             address,
-            isApproved:  role === "seller" ? false : true, 
-            varificationToken
-            
+            isApproved: role === 'seller' ? false : true,
+            verificationToken
         });
 
-        await user.save();
-        res.status(201).json({message: "User registered successfully", user});
-     }catch (error) {
-        res.status(500).json({message: "Error registering user", error});
-     }
-     try {
+        try {
             await sendEmail({
-                to: User.email,
-                subject: "Email Verification",
-                html: `<p>Your verification code is <strong>${User.verificationToken}</strong></p>`,
+                to: user.email,
+                subject: 'Email Verification',
+                html: `<p>Your verification code is <strong>${user.verificationToken}</strong></p>`
             });
-     } catch (emailError) {
-        console.error("Error sending verification email:", emailError );
-     }
-     res.status(201).json({
-        message: "User registered successfully. Please check your email for verification code.",
-        user: {
-            email: User.email,
-            verificationToken: User.verificationToken,
-            role: User.role,
+        } catch (emailError) {
+            console.error('Error sending verification email:', emailError);
+            return res.status(502).json({
+                message: 'Account created, but the verification email could not be sent',
+                success: false
+            });
         }
-     })
-}
+
+        return res.status(201).json({
+            message: 'User registered successfully. Please check your email for the verification code.',
+            user: {
+                email: user.email,
+                role: user.role
+            },
+            success: true
+        });
+    } catch (error) {
+        return res.status(500).json({
+            message: 'Error registering user',
+            error: error.message
+        });
+    }
+};
 
 // login 
+
 
 export const loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
-        const user = await User.findOne({ email }); 
-        if(!email || !password){
-            return res.status(400).json({message: "Please provide email and password"});
-        }
-        if(!user){
-            return res.status(400).json({message: "User does not exist"});
-        }
-        const isPasswordValid = await bcrypt.compare(password, user.password);
-        if(!isPasswordValid){
-            return res.status(400).json({message: "Invalid password"});
-        }
-        if(user.isBlocked){
-            return res.status(403).json({message: "User is blocked"});
-        }
-        if(!user.isApproved){
-            return res.status(403).json({message: "User is not approved"});
-        }
-        if(!user.isVarified){
-            return res.status(403).json({message: "User is not verified"});
+
+        if (!email || !password) {
+            return res.status(400).json({
+                message: "Please provide email and password"
+            });
         }
 
-        res.status(200).json({message: "User logged in successfully", user});
+        const user = await User.findOne({ email });
 
-        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' }); 
-        res.json({
-            message: "User logged in successfully", 
-            token, 
-            user
+        if (!user) {
+            return res.status(400).json({
+                message: "User does not exist"
+            });
+        }
+
+        const isPasswordValid = await bcrypt.compare(
+            password,
+            user.password
+        );
+
+        if (!isPasswordValid) {
+            return res.status(400).json({
+                message: "Invalid password"
+            });
+        }
+
+        if (user.isBlocked) {
+            return res.status(403).json({
+                message: "User is blocked"
+            });
+        }
+
+        if (!user.isApproved) {
+            return res.status(403).json({
+                message: "User is not approved"
+            });
+        }
+
+        if (!user.isVarified) {
+            return res.status(403).json({
+                message: "User is not verified"
+            });
+        }
+
+        // Generate JWT Token
+        const token = jwt.sign(
+            {
+                id: user._id,
+                role: user.role
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: "7d" }
+        );
+
+        // Remove password from response
+        const userResponse = user.toObject();
+        delete userResponse.password;
+
+        return res.status(200).json({
+            success: true,
+            message: "User logged in successfully",
+            token,
+            user: userResponse
+        });
+
+    } catch (error) {
+        console.error("Login Error:", error);
+
+        return res.status(500).json({
+            message: "Error logging in user",
+            error: error.message
         });
     }
-    catch (error) {
-        res.status(500).json({message: "Error logging in user", error});
-    }
-    
+};
 
-}
 
 // profile user  
 
@@ -214,7 +255,9 @@ export const resetPassword = async (req, res) => {
         user.resetPasswordExpire = undefined;
         await user.save();
 
-        res.status(200).json({ message: "Password reset successful", success: true });
+        res.status(200).json({ 
+            message: "Password reset",
+            success: true });
     } catch (err) {
         res.status(500).json({ message: err.message, success: false });
     }
