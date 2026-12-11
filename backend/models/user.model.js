@@ -36,6 +36,7 @@ const userSchema = new mongoose.Schema(
         type: Boolean,
         default: true,
     },
+    
     isVarified: {
         type: Boolean,
         default: false,
